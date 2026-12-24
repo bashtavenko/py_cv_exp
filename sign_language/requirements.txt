@@ -3,3 +3,5 @@ numpy
 absl-py
 torchvideo
 torchcodec
+opencv-python
+mediapipe

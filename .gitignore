@@ -182,3 +182,4 @@ torch/data
 
 sign_language/output
 sign_language/datasets
+sign_language/models
