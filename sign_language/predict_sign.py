@@ -4,8 +4,8 @@ from pathlib import Path
 
 import torch
 from absl import app, flags, logging
-from torchvision.models.video import swin3d_t
 
+from model import SignClassifier
 # Importing this also defines --data_dir and --checkpoint.
 from train_asl_citizen import Signs, read_split
 
@@ -42,9 +42,8 @@ def main(argv):
 
     saved = torch.load(FLAGS.checkpoint, map_location="cpu")
     glosses = saved["glosses"]
-    model = swin3d_t()  # The checkpoint supplies all the weights.
-    model.head = torch.nn.Linear(model.head.in_features, len(glosses))
-    model.load_state_dict(saved["model"])
+    model = SignClassifier(len(glosses))  # Weights come from the checkpoint.
+    model.net.load_state_dict(saved["model"])
     model.to(device).eval()
 
     # Same preprocessing as validation, applied to this one file.
@@ -61,7 +60,7 @@ def main(argv):
     for rank, (p, i) in enumerate(zip(top.values, top.indices), 1):
         logging.info("%d. %-20s %.3f", rank, glosses[i], p)
 
-    # If the file belongs to the dataset, also log the correct answer
+    # If the file belongs to the dataset, also log the correct answer.
     for split in ("train", "val", "test"):
         for name, gloss in read_split(split):
             if name == path.name:

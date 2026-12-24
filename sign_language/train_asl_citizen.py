@@ -1,32 +1,27 @@
 """
 Minimal Video Swin fine-tuning on ASL Citizen (sized for a 12 GB GPU).
-This is ISL (Isolated Sign Recognition).
+This is ISLR (Isolated Sign Language Recognition).
 
-83,399 videos
-2,731 glosses
-52 signers
+Dataset: 83,399 videos, 2,731 glosses, 52 signers.
 
-Top-1 accuracy 0.728
-Top-10 accuracy 0.975
-Picks the right sign about 73% of the time on signers it never trained on
-the highest-ranked prediction and top 10 (almost always) is 97%.
+Test results with 100 glosses, on signers not seen in training:
+top-1 accuracy 0.728, top-10 accuracy 0.975.
 """
 
 import csv
-from functools import partial
 from pathlib import Path
 
 import torch
 import torch.nn.functional as F
 from absl import app, flags, logging
-from torch.utils.checkpoint import checkpoint
 from torch.utils.data import DataLoader, Dataset
 from torchcodec.decoders import VideoDecoder
-from torchvision.models.swin_transformer import SwinTransformerBlock
-from torchvision.models.video import Swin3D_T_Weights, swin3d_t
+from torchvision.models.video import Swin3D_T_Weights
+
+from model import SignClassifier
 
 FLAGS = flags.FLAGS
-flags.DEFINE_string("data_dir", "datasets/ASL_Citizen",
+flags.DEFINE_string("data_dir", "datasets/ACL_Citizen",
                     "Has splits/ and videos/.")
 flags.DEFINE_string("checkpoint", "output/best.pt", "Best model so far.")
 flags.DEFINE_integer("num_glosses", 100, "Signs to train on; 0 means all.")
@@ -123,19 +118,11 @@ def main(argv):
         glosses = saved["glosses"]
     labels = {g: i for i, g in enumerate(glosses)}
 
-    model = swin3d_t(weights=Swin3D_T_Weights.KINETICS400_V1)
-    model.head = torch.nn.Linear(model.head.in_features, len(glosses))
-    model.to(device)
-
-    # Gradient checkpointing: recompute each block's activations during the
-    # backward pass instead of storing them. Slower, but uses much less memory.
-    for block in model.modules():
-        if isinstance(block, SwinTransformerBlock):
-            block.forward = partial(checkpoint, block.forward,
-                                    use_reentrant=False)
+    model = SignClassifier(len(glosses),
+                           weights=Swin3D_T_Weights.KINETICS400_V1).to(device)
 
     if FLAGS.evaluate:
-        model.load_state_dict(saved["model"])
+        model.net.load_state_dict(saved["model"])
         test = loader(Signs("test", labels))
         logging.info("Test top1=%.3f top10=%.3f",
                      *evaluate(model, test, device))
@@ -144,11 +131,9 @@ def main(argv):
     train = loader(Signs("train", labels, train=True), train=True)
     val = loader(Signs("val", labels))
 
-    backbone = [p for n, p in model.named_parameters()
-                if not n.startswith("head.")]
     optimizer = torch.optim.AdamW(
-        [{"params": backbone, "lr": 3e-5},
-         {"params": model.head.parameters(), "lr": 3e-4}],
+        [{"params": model.backbone_parameters(), "lr": 3e-5},
+         {"params": model.net.head.parameters(), "lr": 3e-4}],
         weight_decay=0.05)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
         optimizer, FLAGS.epochs)
@@ -156,10 +141,7 @@ def main(argv):
     Path(FLAGS.checkpoint).parent.mkdir(parents=True, exist_ok=True)
     best = -1.0
     for epoch in range(FLAGS.epochs):
-        frozen = epoch < FLAGS.freeze_epochs
-        for p in backbone:
-            p.requires_grad = not frozen
-        model.train(not frozen)  # Frozen backbone also turns off its dropout.
+        model.set_frozen(epoch < FLAGS.freeze_epochs)
 
         total_loss = 0.0
         for step, (x, y) in enumerate(train, 1):
@@ -178,7 +160,7 @@ def main(argv):
                      total_loss / len(train), top1, top10)
         if top1 > best:
             best = top1
-            torch.save({"model": model.state_dict(), "glosses": glosses},
+            torch.save({"model": model.net.state_dict(), "glosses": glosses},
                        FLAGS.checkpoint)
 
 
