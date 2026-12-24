@@ -5,7 +5,9 @@ This is ISLR (Isolated Sign Language Recognition).
 Dataset: 83,399 videos, 2,731 glosses, 52 signers.
 
 Test results with 100 glosses, on signers not seen in training:
-top-1 accuracy 0.728, top-10 accuracy 0.975.
+top-1 accuracy 0.717, top-10 accuracy 0.970
+
+Takes 45 minutes to train on RTX-5070
 """
 
 import csv
@@ -21,7 +23,7 @@ from torchvision.models.video import Swin3D_T_Weights
 from model import SignClassifier
 
 FLAGS = flags.FLAGS
-flags.DEFINE_string("data_dir", "datasets/ACL_Citizen",
+flags.DEFINE_string("data_dir", "datasets/ASL_Citizen",
                     "Has splits/ and videos/.")
 flags.DEFINE_string("checkpoint", "output/best.pt", "Best model so far.")
 flags.DEFINE_integer("num_glosses", 100, "Signs to train on; 0 means all.")
