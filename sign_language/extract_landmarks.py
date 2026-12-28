@@ -62,6 +62,7 @@ def extract(video_path, task_model):
             result = landmarker.detect_for_video(
                 image, int(len(frames) * 1000 / fps))
             h, w = bgr.shape[:2]
+            # MP gives z axis which is relative to face. Throw z away.
             points = np.full((NUM_POINTS, 2), np.nan, dtype=np.float32)
             for start, found, ids in (
                     (0, result.pose_landmarks, POSE_IDS),
